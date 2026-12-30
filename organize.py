@@ -13,7 +13,7 @@ CATEGORIES = {
     "Text":       {".txt", ".md", ".csv", ".json", ".xml", ".yaml", ".yml", ".toml", ".ini", ".log"},
     "Code":       {".py", ".js", ".ts", ".html", ".css", ".java", ".c", ".cpp", ".h", ".go", ".rs", ".rb", ".php", ".sh"},
     "Archives":   {".zip", ".tar", ".gz", ".bz2", ".xz", ".7z", ".rar"},
-    "Executables":{".exe", ".msi", ".deb", ".rpm", ".dmg", ".AppImage"},
+    "Executables":{".exe", ".msi", ".deb", ".rpm", ".dmg", ".appimage"},
 }
 
 
@@ -26,40 +26,52 @@ def get_category(suffix: str) -> str:
 
 
 SCRIPT = Path(__file__).resolve()
+SYSTEM_FILES = {"desktop.ini", "thumbs.db"}
+
+
+def should_skip(file: Path) -> bool:
+    """Leave alone this script, hidden files (such as the to-do list data) and Windows system files."""
+    name = file.name.lower()
+    return file.resolve() == SCRIPT or name.startswith(".") or name in SYSTEM_FILES
+
+
+def free_name(destination: Path, taken: set[Path]) -> Path:
+    """Add a counter to the name if a file is already there, so nothing is overwritten."""
+    candidate = destination
+    counter = 1
+    while candidate.exists() or candidate in taken:
+        candidate = destination.with_name(f"{destination.stem}_{counter}{destination.suffix}")
+        counter += 1
+    return candidate
 
 
 def organize(directory: Path, dry_run: bool) -> None:
-    files = [f for f in directory.iterdir() if f.is_file() and f.resolve() != SCRIPT]
+    files = [f for f in directory.iterdir() if f.is_file() and not should_skip(f)]
 
     if not files:
         print("No files found.")
         return
 
-    moves: list[tuple[Path, Path]] = []
-    for file in files:
-        category = get_category(file.suffix)
-        destination = directory / category / file.name
-        if destination == file:
+    moved = 0
+    taken: set[Path] = set()
+    for src in sorted(files):
+        folder = directory / get_category(src.suffix)
+        dst = free_name(folder / src.name, taken)
+        try:
+            if folder.exists() and not folder.is_dir():
+                raise FileExistsError(f"a file named '{folder.name}' is in the way of the folder")
+            if not dry_run:
+                folder.mkdir(exist_ok=True)
+                shutil.move(str(src), dst)
+        except OSError as error:
+            # For example, the file is open in another program on Windows
+            print(f"  Skipped {src.name}: {error}")
             continue
-        moves.append((file, destination))
+        taken.add(dst)
+        moved += 1
+        print(f"  {'[dry run] ' if dry_run else ''}{src.name} -> {dst.relative_to(directory)}")
 
-    if not moves:
-        print("Everything is already organized.")
-        return
-
-    for src, dst in moves:
-        print(f"  {'[dry run] ' if dry_run else ''}{'→'} {dst.relative_to(directory)}")
-        if not dry_run:
-            dst.parent.mkdir(exist_ok=True)
-            # Avoid overwriting: append a counter if the destination exists
-            counter = 1
-            original_dst = dst
-            while dst.exists():
-                dst = original_dst.with_stem(f"{original_dst.stem}_{counter}")
-                counter += 1
-            shutil.move(str(src), dst)
-
-    print(f"\n{'Would move' if dry_run else 'Moved'} {len(moves)} file(s).")
+    print(f"\n{'Would move' if dry_run else 'Moved'} {moved} file(s).")
 
 
 def main() -> None:

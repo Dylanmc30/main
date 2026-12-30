@@ -2,6 +2,7 @@
 """Interactive CLI todo list stored in a JSON file."""
 
 import json
+import os
 from datetime import datetime
 from pathlib import Path
 
@@ -11,11 +12,14 @@ TODO_FILE = Path.home() / ".todos.json"
 def load() -> list[dict]:
     if not TODO_FILE.exists():
         return []
-    return json.loads(TODO_FILE.read_text())
+    return json.loads(TODO_FILE.read_text(encoding="utf-8"))
 
 
 def save(todos: list[dict]) -> None:
-    TODO_FILE.write_text(json.dumps(todos, indent=2))
+    # Write a temporary file first, so a crash part-way can't damage the saved list
+    temp = TODO_FILE.with_name(TODO_FILE.name + ".tmp")
+    temp.write_text(json.dumps(todos, indent=2), encoding="utf-8")
+    os.replace(temp, TODO_FILE)
 
 
 def next_id(todos: list[dict]) -> int:
@@ -37,7 +41,12 @@ def main() -> None:
     print("Type 'help' to see commands.\n")
 
     while True:
-        todos = load()
+        try:
+            todos = load()
+        except ValueError as error:
+            print(f"Can't read the saved to-dos in {TODO_FILE}: {error}")
+            print("Fix that file, or rename it to start a new list.")
+            break
         show(todos)
 
         try:
@@ -61,7 +70,11 @@ def main() -> None:
 """)
 
         elif cmd == "add":
-            task = input("  Task: ").strip()
+            try:
+                task = input("  Task: ").strip()
+            except (KeyboardInterrupt, EOFError):
+                print("\n  Cancelled.")
+                continue
             if task:
                 todos.append({
                     "id": next_id(todos),

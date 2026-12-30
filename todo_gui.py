@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
 """Graphical todo list using tkinter."""
 
-import json
 import tkinter as tk
 from datetime import datetime
-from pathlib import Path
 from tkinter import messagebox
 
-TODO_FILE = Path.home() / ".todos.json"
+from todo import TODO_FILE, load, next_id, save
 
 BG = "#1e1e2e"
 SURFACE = "#2a2a3d"
@@ -22,20 +20,6 @@ FONT_BOLD = ("Segoe UI", 11, "bold")
 FONT_TITLE = ("Segoe UI", 18, "bold")
 
 
-def load() -> list[dict]:
-    if not TODO_FILE.exists():
-        return []
-    return json.loads(TODO_FILE.read_text())
-
-
-def save(todos: list[dict]) -> None:
-    TODO_FILE.write_text(json.dumps(todos, indent=2))
-
-
-def next_id(todos: list[dict]) -> int:
-    return (max(t["id"] for t in todos) + 1) if todos else 1
-
-
 class TodoApp(tk.Tk):
     def __init__(self):
         super().__init__()
@@ -44,6 +28,7 @@ class TodoApp(tk.Tk):
         self.minsize(400, 400)
         self.configure(bg=BG)
         self.resizable(True, True)
+        self.task_labels = []
         self._build()
         self.refresh()
 
@@ -76,7 +61,7 @@ class TodoApp(tk.Tk):
         self.filter = tk.StringVar(value="pending")
         for label, value in [("Pending", "pending"), ("All", "all"), ("Done", "done")]:
             tk.Radiobutton(tab_frame, text=label, variable=self.filter, value=value,
-                           bg=BG, fg=SUBTEXT, selectcolor=BG, activebackground=BG,
+                           bg=BG, fg=TEXT, selectcolor=ACCENT, activebackground=SURFACE,
                            activeforeground=TEXT, font=FONT, indicatoron=False,
                            relief="flat", bd=0, cursor="hand2",
                            command=self.refresh).pack(side="left", padx=(0, 8), ipadx=10, ipady=4)
@@ -89,16 +74,16 @@ class TodoApp(tk.Tk):
         scrollbar = tk.Scrollbar(container, orient="vertical", command=self.canvas.yview)
         self.task_frame = tk.Frame(self.canvas, bg=BG)
 
+        self.task_window = self.canvas.create_window((0, 0), window=self.task_frame, anchor="nw")
         self.task_frame.bind("<Configure>",
             lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
-        self.canvas.create_window((0, 0), window=self.task_frame, anchor="nw")
+        self.canvas.bind("<Configure>", self._fit_width)
         self.canvas.configure(yscrollcommand=scrollbar.set)
 
         self.canvas.pack(side="left", fill="both", expand=True)
         scrollbar.pack(side="right", fill="y")
 
-        self.canvas.bind_all("<MouseWheel>",
-            lambda e: self.canvas.yview_scroll(-1 * (e.delta // 120), "units"))
+        self.canvas.bind_all("<MouseWheel>", self._scroll)
 
         # Footer
         footer = tk.Frame(self, bg=BG)
@@ -112,9 +97,24 @@ class TodoApp(tk.Tk):
                   activebackground=BG, activeforeground=TEXT,
                   command=self.clear_done).pack(side="right")
 
+    def _fit_width(self, event):
+        """Keep rows as wide as the window, wrapping long tasks so the delete button stays visible."""
+        self.canvas.itemconfigure(self.task_window, width=event.width)
+        for label in self.task_labels:
+            label.config(wraplength=self._wrap_width(event.width))
+
+    @staticmethod
+    def _wrap_width(canvas_width: int) -> int:
+        return max(canvas_width - 120, 100)
+
+    def _scroll(self, event):
+        if self.task_frame.winfo_height() > self.canvas.winfo_height():
+            self.canvas.yview_scroll(-1 * (event.delta // 120), "units")
+
     def refresh(self):
         for widget in self.task_frame.winfo_children():
             widget.destroy()
+        self.task_labels = []
 
         todos = load()
         f = self.filter.get()
@@ -142,20 +142,24 @@ class TodoApp(tk.Tk):
 
         var = tk.BooleanVar(value=task["done"])
         cb = tk.Checkbutton(row, variable=var, bg=SURFACE, activebackground=SURFACE,
+                            fg=GREEN, activeforeground=GREEN,
                             selectcolor=SURFACE, cursor="hand2",
                             command=lambda tid=task["id"], v=var: self.toggle(tid, v))
         cb.pack(side="left", padx=(10, 4), pady=8)
 
         color = SUBTEXT if task["done"] else TEXT
         font = ("Segoe UI", 11, "overstrike") if task["done"] else FONT
-        tk.Label(row, text=task["task"], bg=SURFACE, fg=color,
-                 font=font, anchor="w").pack(side="left", fill="x", expand=True, pady=8)
-
         del_btn = tk.Button(row, text="✕", bg=SURFACE, fg=SUBTEXT, font=("Segoe UI", 10),
                             relief="flat", bd=0, cursor="hand2",
                             activebackground=SURFACE, activeforeground=RED,
                             command=lambda tid=task["id"]: self.delete(tid))
         del_btn.pack(side="right", padx=(4, 10), pady=8)
+
+        label = tk.Label(row, text=task["task"], bg=SURFACE, fg=color, font=font,
+                         anchor="w", justify="left",
+                         wraplength=self._wrap_width(self.canvas.winfo_width()))
+        label.pack(side="left", fill="x", expand=True, pady=8)
+        self.task_labels.append(label)
 
     def add_task(self):
         text = self.entry.get().strip()
@@ -200,4 +204,11 @@ class TodoApp(tk.Tk):
 
 
 if __name__ == "__main__":
-    TodoApp().mainloop()
+    try:
+        load()
+    except ValueError as error:
+        tk.Tk().withdraw()
+        messagebox.showerror("Can't read your to-dos", f"{TODO_FILE}\n\n{error}\n\n"
+                             "Fix that file, or rename it to start a new list.")
+    else:
+        TodoApp().mainloop()
