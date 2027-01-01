@@ -54,11 +54,13 @@ def organize(directory: Path, dry_run: bool) -> None:
 
     moved = 0
     taken: set[Path] = set()
+    vacated: set[Path] = set()
     for src in sorted(files):
         folder = directory / get_category(src.suffix)
         dst = free_name(folder / src.name, taken)
         try:
-            if folder.exists() and not folder.is_dir():
+            # In a dry run, a file that would already have moved is no longer in the way
+            if folder.exists() and not folder.is_dir() and folder not in vacated:
                 raise FileExistsError(f"a file named '{folder.name}' is in the way of the folder")
             if not dry_run:
                 folder.mkdir(exist_ok=True)
@@ -68,6 +70,7 @@ def organize(directory: Path, dry_run: bool) -> None:
             print(f"  Skipped {src.name}: {error}")
             continue
         taken.add(dst)
+        vacated.add(src)
         moved += 1
         print(f"  {'[dry run] ' if dry_run else ''}{src.name} -> {dst.relative_to(directory)}")
 

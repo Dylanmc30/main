@@ -29,6 +29,7 @@ class TodoApp(tk.Tk):
         self.configure(bg=BG)
         self.resizable(True, True)
         self.task_labels = []
+        self.wheel_delta = 0
         self._build()
         self.refresh()
 
@@ -108,8 +109,12 @@ class TodoApp(tk.Tk):
         return max(canvas_width - 120, 100)
 
     def _scroll(self, event):
-        if self.task_frame.winfo_height() > self.canvas.winfo_height():
-            self.canvas.yview_scroll(-1 * (event.delta // 120), "units")
+        # Touchpads send many small movements, so add them up until they make a full step (120)
+        self.wheel_delta += event.delta
+        steps = int(self.wheel_delta / 120)
+        self.wheel_delta -= steps * 120
+        if steps and self.task_frame.winfo_height() > self.canvas.winfo_height():
+            self.canvas.yview_scroll(-steps, "units")
 
     def refresh(self):
         for widget in self.task_frame.winfo_children():
@@ -132,6 +137,10 @@ class TodoApp(tk.Tk):
         else:
             for t in items:
                 self._task_row(t)
+
+        # If the list got shorter while scrolled down, bring the view back to where the rows are
+        self.update_idletasks()
+        self.canvas.configure(scrollregion=(0, 0, self.canvas.winfo_width(), self.task_frame.winfo_reqheight()))
 
         done_count = sum(1 for t in todos if t["done"])
         self.status_label.config(text=f"{done_count}/{len(todos)} completed")

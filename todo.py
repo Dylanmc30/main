@@ -12,7 +12,12 @@ TODO_FILE = Path.home() / ".todos.json"
 def load() -> list[dict]:
     if not TODO_FILE.exists():
         return []
-    return json.loads(TODO_FILE.read_text(encoding="utf-8"))
+    todos = json.loads(TODO_FILE.read_text(encoding="utf-8"))
+    if not isinstance(todos, list) or not all(
+        isinstance(t, dict) and isinstance(t.get("id"), int) and "task" in t and "done" in t for t in todos
+    ):
+        raise ValueError("it doesn't contain a to-do list")
+    return todos
 
 
 def save(todos: list[dict]) -> None:
@@ -87,7 +92,7 @@ def main() -> None:
 
         elif cmd.startswith("done"):
             parts = cmd.split()
-            if len(parts) == 2 and parts[1].isdigit():
+            if len(parts) == 2 and parts[1].isdecimal():
                 tid = int(parts[1])
                 for t in todos:
                     if t["id"] == tid:
@@ -102,7 +107,7 @@ def main() -> None:
 
         elif cmd.startswith("delete"):
             parts = cmd.split()
-            if len(parts) == 2 and parts[1].isdigit():
+            if len(parts) == 2 and parts[1].isdecimal():
                 tid = int(parts[1])
                 remaining = [t for t in todos if t["id"] != tid]
                 if len(remaining) == len(todos):
